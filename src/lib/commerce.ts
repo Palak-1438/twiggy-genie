@@ -265,6 +265,8 @@ export function searchRestaurants(
       fuzzy_match?: boolean;
     }
   >;
+  available_cuisines_in_city?: string[];
+  note?: string;
 } {
   const db = getDb();
   ensureSeeded(db);
@@ -433,6 +435,23 @@ export function searchRestaurants(
   );
 
   const limit = Math.min(Math.max(params.limit ?? 12, 1), 50);
+  if (enriched.length === 0) {
+    const cuisineRows = toPlainList<{ cuisine: string }>(
+      db
+        .prepare(
+          "SELECT DISTINCT cuisine FROM restaurants WHERE LOWER(city) = LOWER(?) AND is_open = 1 ORDER BY cuisine ASC"
+        )
+        .all(coords.city)
+    );
+    const availableCuisines = cuisineRows.map((c) => c.cuisine);
+    return {
+      city: coords.city,
+      total_matches: 0,
+      restaurants: [],
+      available_cuisines_in_city: availableCuisines,
+      note: `No matching restaurants/safe dishes found in ${coords.city} for those filters. Available open cuisines in ${coords.city}: ${availableCuisines.join(", ")}.`,
+    };
+  }
   return {
     city: coords.city,
     total_matches: enriched.length,

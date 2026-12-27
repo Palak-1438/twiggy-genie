@@ -53,7 +53,7 @@ cp .env.example .env
 Variables in `.env`:
 ```env
 GEMINI_API_KEY=your_google_ai_studio_key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 AUTH_SECRET=change-me-in-production
 # Optional: if set, POST /api/eval/token checks x-eval-secret header or body.secret
 # EVAL_SECRET=

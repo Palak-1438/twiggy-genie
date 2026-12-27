@@ -11,7 +11,7 @@ import {
  * Default Gemini model configured for Twiggy Genie.
  * Supports multi-turn chat, structured outputs, and function/tool calling.
  */
-export const GEMINI_DEFAULT_MODEL = "gemini-2.5-flash";
+export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 export class GeminiConfigError extends Error {
   status: number;
@@ -22,6 +22,18 @@ export class GeminiConfigError extends Error {
     this.name = "GeminiConfigError";
     this.status = 503;
     this.code = "GEMINI_NOT_CONFIGURED";
+  }
+}
+
+export class GeminiRateLimitError extends Error {
+  status: number;
+  code: string;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "GeminiRateLimitError";
+    this.status = 429;
+    this.code = "GEMINI_RATE_LIMITED";
   }
 }
 
@@ -58,6 +70,17 @@ export interface GenerateWithGeminiOptions {
   functionDeclarations?: FunctionDeclaration[];
   model?: string;
   temperature?: number;
+  maxRetries?: number;
+}
+
+function isRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /\b429\b|RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg);
+}
+
+function isTransientError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return isRateLimitError(err) || /\b503\b|UNAVAILABLE|overloaded/i.test(msg);
 }
 
 export async function generateWithGemini(
@@ -70,15 +93,37 @@ export async function generateWithGemini(
       ? [{ functionDeclarations: options.functionDeclarations }]
       : undefined;
 
-  return ai.models.generateContent({
-    model,
-    contents: options.contents,
-    config: {
-      ...(options.systemInstruction !== undefined
-        ? { systemInstruction: options.systemInstruction }
-        : {}),
-      ...(tools ? { tools } : {}),
-      temperature: options.temperature ?? 0.2,
-    },
-  });
+  const maxRetries = options.maxRetries ?? 2;
+  const delaysMs = [2500, 6000];
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await ai.models.generateContent({
+        model,
+        contents: options.contents,
+        config: {
+          ...(options.systemInstruction !== undefined
+            ? { systemInstruction: options.systemInstruction }
+            : {}),
+          ...(tools ? { tools } : {}),
+          temperature: options.temperature ?? 0.2,
+        },
+      });
+    } catch (err) {
+      if (attempt < maxRetries && isTransientError(err)) {
+        const waitMs = delaysMs[attempt] ?? 6000;
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+      if (isRateLimitError(err)) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new GeminiRateLimitError(
+          `Gemini API rate limit or quota exceeded: ${msg}`
+        );
+      }
+      throw err;
+    }
+  }
+
+  throw new Error("Unreachable Gemini retry state");
 }

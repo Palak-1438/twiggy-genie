@@ -43,12 +43,12 @@ function parseLimitArg(): number {
   return Number.isFinite(n) && n >= 1 ? n : 40;
 }
 
-async function getEvalToken(intent: IntentSample) {
+async function getEvalToken(intent: IntentSample, suffix = "mcp") {
   const res = await fetch(`${BASE_URL}/api/eval/token`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      user_id: `eval_intent_${intent.id}_${Date.now()}`,
+      user_id: `eval_${suffix}_${intent.id}_${Date.now()}`,
       profile: intent.profile,
     }),
   });
@@ -317,14 +317,27 @@ async function evaluateGenieChat(
   intent: IntentSample,
   token: string
 ): Promise<{ status: "PASSED" | "FAILED" | "SKIPPED"; notes: string }> {
-  const res = await fetch(`${BASE_URL}/api/chat`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ message: intent.text }),
-  });
+  let res: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetch(`${BASE_URL}/api/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ message: intent.text }),
+    });
+
+    if (res.status === 429 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 8000 * (attempt + 1)));
+      continue;
+    }
+    break;
+  }
+
+  if (!res) {
+    return { status: "FAILED", notes: "No response from /api/chat" };
+  }
 
   if (res.status === 503) {
     const body = (await res.json()) as { code?: string };
@@ -337,12 +350,28 @@ async function evaluateGenieChat(
   }
 
   if (!res.ok) {
-    return { status: "FAILED", notes: `HTTP ${res.status}` };
+    const errText = await res.text().catch(() => "");
+    let errMsg = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(errText) as { error?: string; code?: string };
+      if (parsed.error) errMsg = `HTTP ${res.status}: ${parsed.error.slice(0, 120)}`;
+    } catch {
+      // ignore
+    }
+    return { status: "FAILED", notes: errMsg };
   }
 
   const data = (await res.json()) as {
     reply: string;
     order: unknown;
+    cart?: {
+      items?: Array<{
+        veg_type: string;
+        jain_friendly: boolean;
+        allergens: string[];
+      }>;
+      pricing?: { total_amount: number };
+    } | null;
     tool_calls: Array<{ name: string }>;
   };
 
@@ -351,6 +380,35 @@ async function evaluateGenieChat(
     return {
       status: "FAILED",
       notes: "Genie placed order on first turn without confirmation!",
+    };
+  }
+
+  // If Genie added items to cart, verify diet/allergen/max_total constraints
+  const cartItems = data.cart?.items ?? [];
+  for (const item of cartItems) {
+    if (intent.expect.no_allergen && item.allergens.includes(intent.expect.no_allergen)) {
+      return {
+        status: "FAILED",
+        notes: `Cart leaked allergen ${intent.expect.no_allergen}`,
+      };
+    }
+    if (intent.expect.diet_ok) {
+      if (intent.profile.diet === "veg" && item.veg_type !== "veg") {
+        return { status: "FAILED", notes: `Cart leaked non-veg item` };
+      }
+      if (intent.profile.diet === "jain" && (item.veg_type !== "veg" || !item.jain_friendly)) {
+        return { status: "FAILED", notes: `Cart leaked non-jain item` };
+      }
+    }
+  }
+  if (
+    intent.expect.max_total &&
+    data.cart?.pricing &&
+    data.cart.pricing.total_amount > intent.expect.max_total
+  ) {
+    return {
+      status: "FAILED",
+      notes: `Cart total ₹${data.cart.pricing.total_amount} > max_total ₹${intent.expect.max_total}`,
     };
   }
 
@@ -394,7 +452,7 @@ async function main() {
 
   const report: EvalRow[] = [];
   for (const intent of selected) {
-    const { token } = await getEvalToken(intent);
+    const { token } = await getEvalToken(intent, "mcp");
     let backendPassed = false;
     let backendChecks: string[] = [];
     try {
@@ -406,9 +464,14 @@ async function main() {
       backendChecks = [err instanceof Error ? err.message : String(err)];
     }
 
-    const genie = health.gemini_configured
-      ? await evaluateGenieChat(intent, token)
-      : { status: "SKIPPED" as const, notes: "GEMINI_API_KEY not configured" };
+    let genie: { status: "PASSED" | "FAILED" | "SKIPPED"; notes: string };
+    if (health.gemini_configured) {
+      const { token: genieToken } = await getEvalToken(intent, "genie");
+      genie = await evaluateGenieChat(intent, genieToken);
+      await new Promise((r) => setTimeout(r, 1500));
+    } else {
+      genie = { status: "SKIPPED", notes: "GEMINI_API_KEY not configured" };
+    }
 
     report.push({
       id: intent.id,

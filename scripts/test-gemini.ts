@@ -29,7 +29,8 @@ async function main() {
       "\nERROR: GEMINI_API_KEY is not set in environment, .env, or .env.local.\n" +
         "Obtain an API key from Google AI Studio (https://aistudio.google.com/apikey) and add GEMINI_API_KEY=... to .env."
     );
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   // 1. Basic text message test
@@ -76,5 +77,5 @@ main().catch((err) => {
       err instanceof Error ? err.message : String(err)
     );
   }
-  process.exit(1);
+  process.exitCode = 1;
 });

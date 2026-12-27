@@ -155,7 +155,7 @@ check("server/gemini.ts defaults to function-calling model and fails cleanly wit
     delete process.env.GOOGLE_API_KEY;
     delete process.env.GEMINI_MODEL;
     assert.equal(getGeminiModel(), GEMINI_DEFAULT_MODEL);
-    assert.equal(GEMINI_DEFAULT_MODEL, "gemini-2.5-flash");
+    assert.equal(GEMINI_DEFAULT_MODEL, "gemini-3.5-flash-lite");
     assert.throws(() => createGeminiClient(), GeminiConfigError);
   } finally {
     if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;

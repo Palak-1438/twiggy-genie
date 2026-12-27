@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   GeminiConfigError,
+  GeminiRateLimitError,
   generateWithGemini,
   getGeminiModel,
   isGeminiConfigured,
@@ -20,7 +21,7 @@ import type {
   UserProfile,
 } from "./types";
 
-export { GeminiConfigError as GenieConfigError };
+export { GeminiConfigError as GenieConfigError, GeminiRateLimitError };
 
 export interface SessionOrderState {
   preview_shown_to_user: boolean;
@@ -182,6 +183,9 @@ MANDATORY RULES:
 
 6. MULTI-TURN CART MODIFICATIONS:
    - Use add_to_cart with action="add" | "set" | "remove" when the user asks to change quantities or remove items, then call preview_order again so they see updated totals and a fresh confirmation_id.
+
+7. EMPTY SEARCH RESULTS:
+   - If search_restaurants returns total_matches=0, do NOT keep retrying similar dish_query synonyms repeatedly. If needed, call search_restaurants once with only city (no dish_query/cuisine filter) to pick safe alternatives in ${user.city}, or explain clearly what is unavailable and suggest options from available_cuisines_in_city.
 
 Be concise, friendly, accurate, and always show INR (₹) amounts and ETA in minutes.`;
 }
@@ -376,7 +380,11 @@ export async function runGenieTurn(input: {
           };
           toolCallsLog.push({ name: toolName, args, ok: false });
           functionResponseParts.push({
-            functionResponse: { name: toolName, response: blocked },
+            functionResponse: {
+              ...(call.id ? { id: call.id } : {}),
+              name: toolName,
+              response: blocked,
+            },
           });
           continue;
         }
@@ -396,7 +404,11 @@ export async function runGenieTurn(input: {
             };
             toolCallsLog.push({ name: toolName, args, ok: false });
             functionResponseParts.push({
-              functionResponse: { name: toolName, response: blocked },
+              functionResponse: {
+                ...(call.id ? { id: call.id } : {}),
+                name: toolName,
+                response: blocked,
+              },
             });
             continue;
           }
@@ -453,6 +465,7 @@ export async function runGenieTurn(input: {
 
         functionResponseParts.push({
           functionResponse: {
+            ...(call.id ? { id: call.id } : {}),
             name: toolName,
             response: parsedPayload,
           },
@@ -466,7 +479,24 @@ export async function runGenieTurn(input: {
     }
 
     if (!finalReply) {
+      const summaryRes = await generateWithGemini({
+        model: modelName,
+        contents: [
+          ...contents,
+          {
+            role: "user",
+            parts: [
+              {
+                text: "Summarize the search/tool results for the user directly without calling any more tools.",
+              },
+            ],
+          },
+        ],
+        systemInstruction: buildGenieSystemPrompt(input.user),
+        temperature: 0.2,
+      });
       finalReply =
+        summaryRes.text?.trim() ||
         "I processed your request. Let me know if you'd like to adjust items or confirm your order.";
     }
 

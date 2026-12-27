@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuthUser } from "@/lib/auth";
 import {
   deleteChatSession,
+  GeminiRateLimitError,
   GenieConfigError,
   getChatSession,
   listChatSessions,
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(result);
   } catch (err) {
-    if (err instanceof GenieConfigError) {
+    if (err instanceof GenieConfigError || err instanceof GeminiRateLimitError) {
       return NextResponse.json(
         { error: err.message, code: err.code },
         { status: err.status }
