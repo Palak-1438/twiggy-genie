@@ -52,6 +52,28 @@ const QUICK_PROMPTS = [
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"];
 const ALLERGENS = ["peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "shellfish"];
 
+interface SavedAccountEntry {
+  email: string;
+  name: string;
+  city: string;
+  diet: UserProfile["diet"];
+  allergens: string[];
+  token: string;
+}
+
+const SAVED_ACCOUNTS_KEY = "twiggy_saved_accounts";
+
+function formatAccountLabel(a: {
+  name: string;
+  city: string;
+  diet: string;
+  allergens: string[];
+}) {
+  const allergenTag =
+    a.allergens.length > 0 ? ` • No ${a.allergens.join(", ")}` : "";
+  return `${a.name} (${a.city} • ${a.diet.toUpperCase()}${allergenTag})`;
+}
+
 export default function TwiggyApp() {
   const [token, setToken] = useState<string>("");
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -63,9 +85,13 @@ export default function TwiggyApp() {
 
   // Auth / profile UI state
   const [authMode, setAuthMode] = useState<"demo" | "login" | "register">("demo");
-  const [emailInput, setEmailInput] = useState("aarav@twiggy.local");
-  const [passwordInput, setPasswordInput] = useState("password123");
+  const [emailInput, setEmailInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
   const [nameInput, setNameInput] = useState("");
+  const [regCity, setRegCity] = useState("Bengaluru");
+  const [regDiet, setRegDiet] = useState<UserProfile["diet"]>("veg");
+  const [regAllergens, setRegAllergens] = useState<string[]>([]);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccountEntry[]>([]);
   const [showProfileEdit, setShowProfileEdit] = useState(false);
 
   // Catalog state
@@ -106,8 +132,45 @@ export default function TwiggyApp() {
     }, 5000);
   };
 
+  const upsertSavedAccount = useCallback(
+    (profile: UserProfile, accountToken: string) => {
+      if (DEMO_ACCOUNTS.some((d) => d.email === profile.email)) return;
+      setSavedAccounts((prev) => {
+        const entry: SavedAccountEntry = {
+          email: profile.email,
+          name: profile.name,
+          city: profile.city,
+          diet: profile.diet,
+          allergens: profile.allergens,
+          token: accountToken,
+        };
+        const next = [
+          ...prev.filter((a) => a.email !== profile.email),
+          entry,
+        ];
+        try {
+          localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
   // Initial health check & auto-login default demo user
   useEffect(() => {
+    try {
+      const rawSaved = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+      if (rawSaved) {
+        const parsed = JSON.parse(rawSaved) as SavedAccountEntry[];
+        if (Array.isArray(parsed)) setSavedAccounts(parsed);
+      }
+    } catch {
+      // ignore malformed localStorage
+    }
+
     fetch("/api/health")
       .then((r) => r.json())
       .then((d) => setHealth(d))
@@ -123,6 +186,7 @@ export default function TwiggyApp() {
           const data = await r.json();
           setToken(savedToken);
           setUser(data.user);
+          upsertSavedAccount(data.user, savedToken);
         })
         .catch(() => {
           localStorage.removeItem("twiggy_token");
@@ -133,6 +197,35 @@ export default function TwiggyApp() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const switchToTokenSession = async (account: SavedAccountEntry) => {
+    try {
+      const res = await fetch("/api/auth/me", {
+        headers: { Authorization: `Bearer ${account.token}` },
+      });
+      if (!res.ok) {
+        setEmailInput(account.email);
+        setPasswordInput("");
+        setAuthMode("login");
+        notify("err", `Session expired for ${account.email}. Please sign in.`);
+        return;
+      }
+      const data = await res.json();
+      localStorage.setItem("twiggy_token", account.token);
+      setToken(account.token);
+      setUser(data.user);
+      upsertSavedAccount(data.user, account.token);
+      setPreview(null);
+      setHighValueAck(false);
+      setSessionId("");
+      setMessages([]);
+      setSelectedRestaurant(null);
+      setMenuDishes([]);
+      notify("ok", `Switched to ${data.user.name}`);
+    } catch {
+      notify("err", "Failed to switch user session.");
+    }
+  };
 
   const loginWithCredentials = async (email: string, password: string) => {
     try {
@@ -149,6 +242,8 @@ export default function TwiggyApp() {
       localStorage.setItem("twiggy_token", data.token);
       setToken(data.token);
       setUser(data.user);
+      upsertSavedAccount(data.user, data.token);
+      setAuthMode("demo");
       setPreview(null);
       setHighValueAck(false);
       setSessionId("");
@@ -161,6 +256,11 @@ export default function TwiggyApp() {
     }
   };
 
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await loginWithCredentials(emailInput, passwordInput);
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -168,11 +268,12 @@ export default function TwiggyApp() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: nameInput || "Guest User",
-          email: emailInput,
+          name: nameInput.trim() || "Guest User",
+          email: emailInput.trim(),
           password: passwordInput,
-          city: "Bengaluru",
-          diet: "veg",
+          city: regCity,
+          diet: regDiet,
+          allergens: regAllergens,
         }),
       });
       const data = await res.json();
@@ -183,9 +284,19 @@ export default function TwiggyApp() {
       localStorage.setItem("twiggy_token", data.token);
       setToken(data.token);
       setUser(data.user);
+      upsertSavedAccount(data.user, data.token);
+      setAuthMode("demo");
+      setNameInput("");
+      setEmailInput("");
+      setPasswordInput("");
+      setRegAllergens([]);
+      setPreview(null);
+      setHighValueAck(false);
       setSessionId("");
       setMessages([]);
-      notify("ok", `Registered ${data.user.email}`);
+      setSelectedRestaurant(null);
+      setMenuDishes([]);
+      notify("ok", `Created & switched to ${data.user.name} (${data.user.email})`);
     } catch {
       notify("err", "Failed to register.");
     }
@@ -389,6 +500,7 @@ export default function TwiggyApp() {
       return;
     }
     setUser(data.user);
+    if (token) upsertSavedAccount(data.user, token);
     setShowProfileEdit(false);
     setPreview(null);
     notify("ok", "Profile updated");
@@ -486,39 +598,83 @@ export default function TwiggyApp() {
           {/* Account & Profile Switcher */}
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Switch demo user"
-              className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+              aria-label="Switch active user"
+              className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white max-w-[300px]"
               value={user?.email || ""}
               onChange={(e) => {
-                const demo = DEMO_ACCOUNTS.find((a) => a.email === e.target.value);
-                if (demo) loginWithCredentials(demo.email, demo.password);
+                const email = e.target.value;
+                const demo = DEMO_ACCOUNTS.find((a) => a.email === email);
+                if (demo) {
+                  loginWithCredentials(demo.email, demo.password);
+                  return;
+                }
+                const saved = savedAccounts.find((a) => a.email === email);
+                if (saved) {
+                  switchToTokenSession(saved);
+                }
               }}
             >
-              {DEMO_ACCOUNTS.map((a) => (
-                <option key={a.email} value={a.email}>
-                  {a.label}
-                </option>
-              ))}
-              {user && !DEMO_ACCOUNTS.some((a) => a.email === user.email) && (
-                <option value={user.email}>{user.name}</option>
+              <optgroup label="Demo Accounts">
+                {DEMO_ACCOUNTS.map((a) => (
+                  <option key={a.email} value={a.email}>
+                    {a.label}
+                  </option>
+                ))}
+              </optgroup>
+              {(savedAccounts.length > 0 ||
+                (user && !DEMO_ACCOUNTS.some((a) => a.email === user.email))) && (
+                <optgroup label="Added Accounts">
+                  {savedAccounts.map((a) => (
+                    <option key={a.email} value={a.email}>
+                      {formatAccountLabel(a)}
+                    </option>
+                  ))}
+                  {user &&
+                    !DEMO_ACCOUNTS.some((a) => a.email === user.email) &&
+                    !savedAccounts.some((a) => a.email === user.email) && (
+                      <option value={user.email}>
+                        {formatAccountLabel(user)}
+                      </option>
+                    )}
+                </optgroup>
               )}
             </select>
 
             {user && (
               <button
                 onClick={() => setShowProfileEdit((v) => !v)}
+                title={`Signed in as ${user.name} (${user.email})`}
                 className="text-xs px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 flex items-center gap-1.5 font-medium"
               >
                 <UserIcon className="w-3.5 h-3.5 text-orange-600" />
-                {user.city} • {user.diet.toUpperCase()}
-                {user.allergens.length > 0 && ` • No ${user.allergens.join(", ")}`}
+                <span>{user.name}</span>
+                <span className="text-slate-400">•</span>
+                <span>
+                  {user.city} • {user.diet.toUpperCase()}
+                  {user.allergens.length > 0 && ` • No ${user.allergens.join(", ")}`}
+                </span>
               </button>
             )}
 
             <button
-              onClick={() =>
-                setAuthMode((m) => (m === "register" ? "demo" : "register"))
-              }
+              onClick={() => {
+                setEmailInput("");
+                setPasswordInput("");
+                setAuthMode((m) => (m === "login" ? "demo" : "login"));
+              }}
+              className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-medium"
+            >
+              {authMode === "login" ? "Close Sign In" : "Sign In"}
+            </button>
+
+            <button
+              onClick={() => {
+                setNameInput("");
+                setEmailInput("");
+                setPasswordInput("");
+                setRegAllergens([]);
+                setAuthMode((m) => (m === "register" ? "demo" : "register"));
+              }}
               className="text-xs px-2.5 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800"
             >
               {authMode === "register" ? "Close Sign Up" : "New Account"}
@@ -544,19 +700,14 @@ export default function TwiggyApp() {
           </div>
         )}
 
-        {/* Register / Profile editor drawers */}
-        {authMode === "register" && (
+        {/* Register / Sign In / Profile editor drawers */}
+        {authMode === "login" && (
           <form
-            onSubmit={handleRegister}
+            onSubmit={handleLoginSubmit}
             className="max-w-[1600px] mx-auto mt-3 p-3 bg-slate-100 rounded-xl flex flex-wrap items-center gap-2 text-xs"
           >
             <input
-              placeholder="Name"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              className="border rounded px-2.5 py-1.5 bg-white"
-            />
-            <input
+              type="email"
               placeholder="Email"
               value={emailInput}
               onChange={(e) => setEmailInput(e.target.value)}
@@ -571,6 +722,95 @@ export default function TwiggyApp() {
               className="border rounded px-2.5 py-1.5 bg-white"
               required
             />
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded bg-slate-900 text-white font-medium"
+            >
+              Sign In
+            </button>
+          </form>
+        )}
+
+        {authMode === "register" && (
+          <form
+            onSubmit={handleRegister}
+            className="max-w-[1600px] mx-auto mt-3 p-3 bg-slate-100 rounded-xl flex flex-wrap items-center gap-2 text-xs"
+          >
+            <input
+              placeholder="Name"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              className="border rounded px-2.5 py-1.5 bg-white"
+              required
+            />
+            <input
+              type="email"
+              placeholder="Email (e.g. priya@example.com)"
+              value={emailInput}
+              onChange={(e) => setEmailInput(e.target.value)}
+              className="border rounded px-2.5 py-1.5 bg-white"
+              required
+            />
+            <input
+              type="password"
+              placeholder="Password (min 4 chars)"
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              className="border rounded px-2.5 py-1.5 bg-white"
+              minLength={4}
+              required
+            />
+            <select
+              aria-label="New account city"
+              value={regCity}
+              onChange={(e) => setRegCity(e.target.value)}
+              className="border rounded px-2 py-1.5 bg-white"
+            >
+              {CITIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="New account diet"
+              value={regDiet}
+              onChange={(e) =>
+                setRegDiet(e.target.value as UserProfile["diet"])
+              }
+              className="border rounded px-2 py-1.5 bg-white"
+            >
+              <option value="veg">Veg</option>
+              <option value="jain">Jain</option>
+              <option value="egg">Egg</option>
+              <option value="nonveg">Non-Veg</option>
+            </select>
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-slate-600 font-medium">Allergens:</span>
+              {ALLERGENS.map((a) => {
+                const active = regAllergens.includes(a);
+                return (
+                  <button
+                    key={a}
+                    type="button"
+                    onClick={() =>
+                      setRegAllergens((prev) =>
+                        prev.includes(a)
+                          ? prev.filter((x) => x !== a)
+                          : [...prev, a]
+                      )
+                    }
+                    className={`px-2 py-0.5 rounded-full border ${
+                      active
+                        ? "bg-red-600 text-white border-red-600"
+                        : "bg-white text-slate-700 border-slate-300"
+                    }`}
+                  >
+                    {a}
+                  </button>
+                );
+              })}
+            </div>
             <button
               type="submit"
               className="px-3 py-1.5 rounded bg-orange-600 text-white font-medium"
