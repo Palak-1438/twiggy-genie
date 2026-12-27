@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
 
-const AUTH_SECRET =
-  process.env.AUTH_SECRET || "twiggy-genie-local-dev-secret-2026";
+function getAuthSecret(): string {
+  return (
+    process.env.AUTH_SECRET?.trim() || "twiggy-genie-local-dev-secret-2026"
+  );
+}
 const TOKEN_TTL_SECONDS = 60 * 60 * 24; // 24 hours
 
 export interface TokenClaims {
@@ -57,7 +60,7 @@ export function signBearerToken(
   const body = base64UrlEncode(JSON.stringify(claims));
   const sig = base64UrlEncode(
     crypto
-      .createHmac("sha256", AUTH_SECRET)
+      .createHmac("sha256", getAuthSecret())
       .update(`${header}.${body}`)
       .digest()
   );
@@ -71,7 +74,7 @@ export function verifyBearerToken(token: string): TokenClaims | null {
     const [header, body, sig] = parts;
     const expectedSig = base64UrlEncode(
       crypto
-        .createHmac("sha256", AUTH_SECRET)
+        .createHmac("sha256", getAuthSecret())
         .update(`${header}.${body}`)
         .digest()
     );

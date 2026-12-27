@@ -570,9 +570,18 @@ export default function TwiggyApp() {
             <div>
               <h1 className="text-lg font-bold tracking-tight flex items-center gap-2">
                 Twiggy Genie
-                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const mcpUrl = `${window.location.origin}/mcp`;
+                    navigator.clipboard?.writeText(mcpUrl).catch(() => {});
+                    notify("ok", `MCP Streamable HTTP endpoint: ${mcpUrl}`);
+                  }}
+                  title="Click to copy live Streamable HTTP MCP URL"
+                  className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                >
                   MCP /mcp Live
-                </span>
+                </button>
                 {health && (
                   <span
                     className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${

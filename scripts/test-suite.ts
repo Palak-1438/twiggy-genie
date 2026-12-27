@@ -66,6 +66,15 @@ async function main() {
     assert.equal(res.data.status, "ok");
     assert.equal(res.data.restaurants, 120);
     assert.equal(res.data.dishes, 3000);
+
+    const preflight = await fetch(`${BASE_URL}/mcp`, { method: "OPTIONS" });
+    assert.equal(preflight.status, 204);
+    assert.ok(preflight.headers.get("access-control-allow-origin"));
+    assert.ok(
+      (preflight.headers.get("access-control-expose-headers") || "").includes(
+        "Mcp-Session-Id"
+      )
+    );
   });
 
   // 2. Eval token contract & Auth enforcement

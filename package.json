@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
-    "start": "next start --port 3000",
+    "start": "next start -H 0.0.0.0",
     "lint": "eslint .",
     "seed": "tsx scripts/seed.ts",
     "test": "tsx scripts/test-suite.ts",
@@ -13,6 +13,9 @@
     "test:gemini": "tsx scripts/test-gemini.ts",
     "eval": "tsx scripts/eval.ts",
     "verify": "tsx scripts/verify-all.ts"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

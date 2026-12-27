@@ -157,17 +157,44 @@ npx tsx scripts/eval.ts --limit=25
 
 ---
 
-## Deployment Instructions
+## Live Demo & Render Deployment
 
-Because Twiggy Genie uses a persistent local SQLite database (`data/twiggy.db`) and stateful/stateless Node.js route handlers, deploy to any Node.js container or VM host with persistent disk (such as **Railway**, **Render**, **Fly.io**, **Docker**, or an **Azure App Service / VM**):
+- **GitHub Repository:** https://github.com/Palak-1438/twiggy-genie
+- **Expected Render URL (once deployed):** `https://twiggy-genie.onrender.com` *(or the `*.onrender.com` URL assigned to your Render Blueprint service; MCP endpoint: `<your-url>/mcp`, health check: `<your-url>/api/health`)*
 
-1. Ensure Node.js `>= 22.5` is available (for built-in `node:sqlite`).
-2. Set environment variables (`GEMINI_API_KEY`, `AUTH_SECRET`, `DATABASE_PATH=/data/twiggy.db`, optional `EVAL_SECRET`) and mount a persistent volume at `/data`.
-3. Build and start:
+### Option A: One-Click Render Blueprint (`render.yaml`)
+
+1. Sign in to [Render Dashboard](https://dashboard.render.com) with your GitHub account.
+2. Click **New +** → **Blueprint**.
+3. Connect/select repository **`Palak-1438/twiggy-genie`** (`main` branch). Render detects [`render.yaml`](render.yaml).
+4. Enter the required manual secret when prompted:
+   - `GEMINI_API_KEY`: your Google AI Studio API key (`https://aistudio.google.com/apikey`).
+   *(All other variables — `NODE_VERSION=22`, `NODE_NO_WARNINGS=1`, `DATABASE_PATH=/var/data/twiggy.db`, `GEMINI_MODEL=gemini-3.5-flash-lite`, `CORS_ORIGIN=*`, and auto-generated `AUTH_SECRET` — are preconfigured in `render.yaml`.)*
+5. Click **Apply** / **Create Resources**.
+
+> **Persistent Storage Note:** `render.yaml` configures a **1 GB Persistent Disk** mounted at `/var/data` (`DATABASE_PATH=/var/data/twiggy.db`) so SQLite data persists across restarts and redeploys. Render Persistent Disks require the `starter` (paid) instance plan. If deploying on Render's `free` tier without a persistent disk, remove the `disk:` block and change `plan: starter` to `plan: free` in `render.yaml` (and set `DATABASE_PATH=./data/twiggy.db`); the catalog still auto-seeds on every boot, though user orders reset when the container sleeps/redeploys.
+
+### Post-Deployment Verification
+
+Once Render reports **Live**, run the automated suite against your public URL:
+
+```bash
+TEST_BASE_URL=https://<your-service>.onrender.com npm run test
+EVAL_BASE_URL=https://<your-service>.onrender.com npx tsx scripts/eval.ts --limit=25
+```
+
+Or check health directly:
+```bash
+curl https://<your-service>.onrender.com/api/health
+```
+
+### Generic Docker / VM Deployment
+
+1. Ensure Node.js `>= 22.13.0` is available (for built-in `node:sqlite`).
+2. Set `GEMINI_API_KEY`, `AUTH_SECRET`, `DATABASE_PATH=/var/data/twiggy.db` (mount persistent disk at `/var/data`), and optional `EVAL_SECRET`.
+3. Build and start (Next.js automatically binds `$PORT` on `0.0.0.0`):
    ```bash
-   npm ci
-   npm run seed
+   npm ci --include=dev
    npm run build
-   npm run start
+   npm run seed && npm run start
    ```
-4. Expose port `3000` over HTTPS; `/mcp` is ready for remote MCP clients via Streamable HTTP (`Authorization: Bearer <token>`).
