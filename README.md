@@ -160,7 +160,10 @@ npx tsx scripts/eval.ts --limit=25
 ## Live Demo & Render Deployment
 
 - **GitHub Repository:** https://github.com/Palak-1438/twiggy-genie
-- **Expected Render URL (once deployed):** `https://twiggy-genie.onrender.com` *(or the `*.onrender.com` URL assigned to your Render Blueprint service; MCP endpoint: `<your-url>/mcp`, health check: `<your-url>/api/health`)*
+- **Live Render URL:** https://twiggy-genie-8504.onrender.com
+  - Web App & Genie Chat: https://twiggy-genie-8504.onrender.com
+  - Remote MCP (Streamable HTTP): `https://twiggy-genie-8504.onrender.com/mcp`
+  - Health Check: https://twiggy-genie-8504.onrender.com/api/health
 
 ### Option A: One-Click Render Blueprint (`render.yaml`)
 

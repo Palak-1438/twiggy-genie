@@ -320,30 +320,33 @@ async function main() {
     });
     assert.equal(crossCancel.status, 403);
 
-    // Expiring confirmation check (backdate expires_at in SQLite)
-    await api("/api/cart/items", {
-      method: "POST",
-      token: tokenA,
-      body: { dish_id: "D0001", quantity: 1 },
-    });
-    const prevExp = await api<{ confirmation_id: string }>("/api/orders/preview", {
-      method: "POST",
-      token: tokenA,
-      body: {},
-    });
-    const db = getDb();
-    db.prepare("UPDATE order_confirmations SET expires_at = ? WHERE id = ?").run(
-      Date.now() - 1000,
-      prevExp.data.confirmation_id
-    );
-    const expPlace = await api<{ code: string }>("/api/orders", {
-      method: "POST",
-      token: tokenA,
-      body: { confirmation_id: prevExp.data.confirmation_id },
-    });
-    assert.equal(expPlace.status, 410);
-    assert.equal(expPlace.data.code, "CONFIRMATION_EXPIRED");
-    await api("/api/cart", { method: "DELETE", token: tokenA });
+    // Expiring confirmation check (backdate expires_at in local SQLite when running against localhost)
+    const isLocalHost = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(BASE_URL);
+    if (isLocalHost) {
+      await api("/api/cart/items", {
+        method: "POST",
+        token: tokenA,
+        body: { dish_id: "D0001", quantity: 1 },
+      });
+      const prevExp = await api<{ confirmation_id: string }>("/api/orders/preview", {
+        method: "POST",
+        token: tokenA,
+        body: {},
+      });
+      const db = getDb();
+      db.prepare("UPDATE order_confirmations SET expires_at = ? WHERE id = ?").run(
+        Date.now() - 1000,
+        prevExp.data.confirmation_id
+      );
+      const expPlace = await api<{ code: string }>("/api/orders", {
+        method: "POST",
+        token: tokenA,
+        body: { confirmation_id: prevExp.data.confirmation_id },
+      });
+      assert.equal(expPlace.status, 410);
+      assert.equal(expPlace.data.code, "CONFIRMATION_EXPIRED");
+      await api("/api/cart", { method: "DELETE", token: tokenA });
+    }
   });
 
   // 6. ₹2,000 additional confirmation enforcement
