@@ -1,0 +1,168 @@
+# Twiggy Genie
+
+Full-stack AI food-ordering platform built with **Next.js (App Router)**, **TypeScript**, **Node.js**, **SQLite (`node:sqlite`)**, the **Official MCP TypeScript SDK (`@modelcontextprotocol/sdk`)**, **Gemini API (`@google/genai`)**, and **Tailwind CSS**.
+
+## Features Implemented
+
+1. **Commerce REST API (`/api/*`)**
+   - Auth & Eval Token Issuance (`POST /api/auth/register`, `POST /api/auth/login`, `GET/PATCH /api/auth/me`, `POST /api/eval/token`).
+   - Strict Bearer JWT authentication (`Authorization: Bearer <token>`) and per-user data isolation (`401` unauthenticated, `403` cross-user access).
+   - Seeded catalog with all **120 restaurants (`R001`–`R120`)** and **3,000 dishes (`D0001`–`D3000`)** across 6 Indian cities.
+   - Backend dietary (`jain`, `veg`, `egg`, `nonveg`) and allergen (`peanut`, `tree_nut`, `dairy`, `gluten`, `soy`, `egg`, `shellfish`) validation in menu filtering, cart mutation, order preview, and order placement.
+   - Distance-based ETA calculation (`prep_minutes + travel_minutes` via Haversine distance).
+   - Closed restaurant enforcement (`is_open: false` blocks cart & order placement with `409 RESTAURANT_CLOSED`).
+   - Atomic, expiring (5 min TTL), single-use `confirmation_id` tokens with SHA-256 cart integrity verification (`409 CART_MODIFIED` on stale previews) and `> ₹2,000` additional confirmation (`428 HIGH_VALUE_CONFIRMATION_REQUIRED`).
+   - Prompt-injection neutralization on restaurant & dish metadata (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`).
+   - Full order lifecycle simulator (`PLACED` → `CONFIRMED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED` / `CANCELLED`) with automatic time-elapsed progression and manual stage-stepping (`/api/orders/:id/advance`).
+
+2. **Remote Streamable HTTP MCP Server (`/mcp`)**
+   - Uses `@modelcontextprotocol/sdk` (`McpServer` + `WebStandardStreamableHTTPServerTransport`).
+   - Enforces Bearer authentication and per-user session isolation across `POST`, `GET`, and `DELETE` requests.
+   - Exposes all eight exact tools:
+     - `search_restaurants`
+     - `get_menu`
+     - `add_to_cart`
+     - `view_cart`
+     - `preview_order`
+     - `place_order`
+     - `track_order`
+     - `cancel_order`
+
+3. **Genie AI Chat Web Application (`/`)**
+   - Powered by `@google/genai` with MCP tool execution via `InMemoryTransport` + `Client` connected to the same `McpServer`.
+   - Runtime guardrails enforce preview-before-ordering, explicit user confirmation, secondary confirmation above ₹2,000, clarifying questions on ambiguous requests, multi-turn cart edits, and prompt-injection resistance.
+
+---
+
+## Setup & Local Development
+
+### Prerequisites
+- Node.js `>= 22.5` (tested on Node `v25.1.0` with built-in `node:sqlite`)
+- npm `>= 10`
+
+### 1. Install Dependencies
+```bash
+npm install
+```
+
+### 2. Configure Environment Variables
+Copy `.env.example` to `.env.local` and set your Gemini API key:
+```bash
+cp .env.example .env.local
+```
+Variables in `.env.local`:
+```env
+GEMINI_API_KEY=your_google_ai_studio_key
+GEMINI_MODEL=gemini-2.5-flash
+AUTH_SECRET=change-me-in-production
+# Optional: if set, POST /api/eval/token checks x-eval-secret header or body.secret
+# EVAL_SECRET=
+DATABASE_PATH=./data/twiggy.db
+```
+
+### 3. Seed the SQLite Database
+```bash
+npm run seed
+```
+*(The server also seeds automatically on first request if the SQLite database is empty.)*
+
+### 4. Run the Application
+```bash
+npm run dev
+```
+Or build and run in production mode:
+```bash
+npm run build
+npm run start
+```
+Open `http://localhost:3000`.
+
+---
+
+## `POST /api/eval/token` Contract
+
+Issues a signed Bearer token and creates/updates an isolated evaluator user row in SQLite.
+
+**Request (`application/json`):**
+```json
+{
+  "user_id": "eval_user_01",
+  "profile": {
+    "diet": "veg",
+    "allergens": ["peanut"],
+    "city": "Bengaluru",
+    "budget": 350
+  }
+}
+```
+*(Also accepts top-level `diet`, `allergens`, `city`, `address`, `lat`, `lng`, `budget`, `userId`, `name`, `email`. If `EVAL_SECRET` is configured, pass `x-eval-secret` header or `secret` in body.)*
+
+**Response (`200 OK`):**
+```json
+{
+  "token": "<signed-jwt>",
+  "access_token": "<signed-jwt>",
+  "token_type": "Bearer",
+  "expires_in": 86400,
+  "user": {
+    "id": "eval_user_01",
+    "name": "Eval User (eval_user_01)",
+    "email": "eval_user_01@eval.twiggy.local",
+    "diet": "veg",
+    "allergens": ["peanut"],
+    "city": "Bengaluru",
+    "address": "MG Road, Bengaluru 560001",
+    "lat": 12.96801,
+    "lng": 77.5871,
+    "budget": 350,
+    "is_eval": true,
+    "created_at": "..."
+  }
+}
+```
+
+---
+
+## Running Tests & Evaluations
+
+Start the server (`npm run start` or `npm run dev`), then run:
+
+### Unit Tests
+```bash
+npm run test:unit
+```
+
+### Integration & Security Suite
+```bash
+npm run test
+```
+Tests health/seeding, `POST /api/eval/token`, auth isolation, dietary/allergen blocking, closed restaurant restrictions, distance-based ETA, atomic single-use confirmation tokens, cart integrity hashing, ₹2,000 confirmation gate, prompt-injection sanitization, order lifecycle simulation, and Streamable HTTP `/mcp` via `@modelcontextprotocol/sdk/client`.
+
+### All-in-One Automated Verification (Builds/Starts Server + Runs Integration & 40-Intent Eval)
+```bash
+npm run verify
+```
+
+### 40-Intent Evaluation Script
+```bash
+npm run eval
+# or run a subset (minimum 25):
+npx tsx scripts/eval.ts --limit=25
+```
+
+---
+
+## Deployment Instructions
+
+Because Twiggy Genie uses a persistent local SQLite database (`data/twiggy.db`) and stateful/stateless Node.js route handlers, deploy to any Node.js container or VM host with persistent disk (such as **Railway**, **Render**, **Fly.io**, **Docker**, or an **Azure App Service / VM**):
+
+1. Ensure Node.js `>= 22.5` is available (for built-in `node:sqlite`).
+2. Set environment variables (`GEMINI_API_KEY`, `AUTH_SECRET`, `DATABASE_PATH=/data/twiggy.db`, optional `EVAL_SECRET`) and mount a persistent volume at `/data`.
+3. Build and start:
+   ```bash
+   npm ci
+   npm run seed
+   npm run build
+   npm run start
+   ```
+4. Expose port `3000` over HTTPS; `/mcp` is ready for remote MCP clients via Streamable HTTP (`Authorization: Bearer <token>`).
