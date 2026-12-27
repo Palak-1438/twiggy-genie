@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+dist/
+.env
+.env.local
+.env.*.local
+data/twiggy.db*
+*.log
+npm-debug.log*
+.DS_Store
+*.tsbuildinfo
