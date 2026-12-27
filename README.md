@@ -46,11 +46,11 @@ npm install
 ```
 
 ### 2. Configure Environment Variables
-Copy `.env.example` to `.env.local` and set your Gemini API key:
+Copy `.env.example` to `.env` and set your Gemini API key:
 ```bash
-cp .env.example .env.local
+cp .env.example .env
 ```
-Variables in `.env.local`:
+Variables in `.env`:
 ```env
 GEMINI_API_KEY=your_google_ai_studio_key
 GEMINI_MODEL=gemini-2.5-flash
@@ -60,13 +60,18 @@ AUTH_SECRET=change-me-in-production
 DATABASE_PATH=./data/twiggy.db
 ```
 
-### 3. Seed the SQLite Database
+### 3. Verify Gemini API Connectivity
+```bash
+npm run test:gemini
+```
+
+### 4. Seed the SQLite Database
 ```bash
 npm run seed
 ```
 *(The server also seeds automatically on first request if the SQLite database is empty.)*
 
-### 4. Run the Application
+### 5. Run the Application
 ```bash
 npm run dev
 ```

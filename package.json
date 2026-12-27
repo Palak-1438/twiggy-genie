@@ -10,6 +10,7 @@
     "seed": "tsx scripts/seed.ts",
     "test": "tsx scripts/test-suite.ts",
     "test:unit": "tsx scripts/unit-tests.ts",
+    "test:gemini": "tsx scripts/test-gemini.ts",
     "eval": "tsx scripts/eval.ts",
     "verify": "tsx scripts/verify-all.ts"
   },

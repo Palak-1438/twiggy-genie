@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { ensureSeeded } from "@/lib/seed";
 import { jsonError } from "@/lib/http";
+import { getGeminiModel, isGeminiConfigured } from "../../../../server/gemini";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,8 @@ export async function GET() {
       sqlite: "connected",
       restaurants: restCount,
       dishes: dishCount,
-      gemini_configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      gemini_configured: isGeminiConfigured(),
+      gemini_model: getGeminiModel(),
       timestamp: new Date().toISOString(),
     });
   } catch (err) {

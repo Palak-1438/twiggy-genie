@@ -21,6 +21,12 @@ import {
   normalizeDiet,
   validateDishForUser,
 } from "../src/lib/validation";
+import {
+  createGeminiClient,
+  GEMINI_DEFAULT_MODEL,
+  GeminiConfigError,
+  getGeminiModel,
+} from "../server/gemini";
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -138,6 +144,24 @@ check("JWT signing/verification, scrypt password hash, and cart hash sensitivity
     totalAmount: 686,
   });
   assert.notEqual(h1, h2);
+});
+
+check("server/gemini.ts defaults to function-calling model and fails cleanly without API key", () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevGoogle = process.env.GOOGLE_API_KEY;
+  const prevModel = process.env.GEMINI_MODEL;
+  try {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+    delete process.env.GEMINI_MODEL;
+    assert.equal(getGeminiModel(), GEMINI_DEFAULT_MODEL);
+    assert.equal(GEMINI_DEFAULT_MODEL, "gemini-2.5-flash");
+    assert.throws(() => createGeminiClient(), GeminiConfigError);
+  } finally {
+    if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+    if (prevGoogle !== undefined) process.env.GOOGLE_API_KEY = prevGoogle;
+    if (prevModel !== undefined) process.env.GEMINI_MODEL = prevModel;
+  }
 });
 
 console.log(`\nUnit tests passed: ${passed}/${passed}`);

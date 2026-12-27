@@ -471,7 +471,7 @@ export default function TwiggyApp() {
                   >
                     {health.gemini_configured
                       ? "Gemini Connected"
-                      : "Set GEMINI_API_KEY in .env.local"}
+                      : "Set GEMINI_API_KEY in .env"}
                   </span>
                 )}
               </h1>

@@ -28,7 +28,7 @@ Twiggy Genie separates presentation, AI agent orchestration, protocol transport,
        |     +-------+------------------------+      |
        |     |   Genie Agent Orchestrator     +------+
        |     |   src/lib/genie.ts             |
-       |     |  - Gemini API (@google/genai)  |
+       |     |   server/gemini.ts (@google/genai)
        |     |  - Runtime Confirmation Guards |
        |     +--------------------------------+
        |

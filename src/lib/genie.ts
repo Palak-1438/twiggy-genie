@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
-import { GoogleGenAI, Type, type Content, type FunctionDeclaration } from "@google/genai";
+import { Type, type Content, type FunctionDeclaration } from "@google/genai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  GeminiConfigError,
+  generateWithGemini,
+  getGeminiModel,
+  isGeminiConfigured,
+} from "../../server/gemini";
 import { getDb, toPlain, toPlainList } from "./db";
 import { ensureSeeded } from "./seed";
 import { createTwiggyMcpServer } from "./mcp-server";
@@ -14,16 +20,7 @@ import type {
   UserProfile,
 } from "./types";
 
-export class GenieConfigError extends Error {
-  status: number;
-  code: string;
-  constructor(message: string) {
-    super(message);
-    this.name = "GenieConfigError";
-    this.status = 503;
-    this.code = "GEMINI_NOT_CONFIGURED";
-  }
-}
+export { GeminiConfigError as GenieConfigError };
 
 export interface SessionOrderState {
   preview_shown_to_user: boolean;
@@ -262,10 +259,9 @@ export async function runGenieTurn(input: {
   preview: OrderPreview | null;
   order: OrderRecord | null;
 }> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new GenieConfigError(
-      "GEMINI_API_KEY is not configured. Add GEMINI_API_KEY to .env.local and restart the server."
+  if (!isGeminiConfigured()) {
+    throw new GeminiConfigError(
+      "GEMINI_API_KEY is not configured. Add GEMINI_API_KEY to .env or .env.local and restart the server."
     );
   }
 
@@ -326,8 +322,7 @@ export async function runGenieTurn(input: {
   let cartModifiedThisTurn = false;
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
-    const modelName = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+    const modelName = getGeminiModel();
 
     const contents: Content[] = historyMessages.slice(-16).map((m) => ({
       role: m.role === "assistant" ? "model" : "user",
@@ -342,14 +337,12 @@ export async function runGenieTurn(input: {
     const MAX_STEPS = 8;
 
     for (let step = 0; step < MAX_STEPS; step++) {
-      const response = await ai.models.generateContent({
+      const response = await generateWithGemini({
         model: modelName,
         contents,
-        config: {
-          systemInstruction: buildGenieSystemPrompt(input.user),
-          tools: [{ functionDeclarations: MCP_TOOL_DECLARATIONS }],
-          temperature: 0.2,
-        },
+        systemInstruction: buildGenieSystemPrompt(input.user),
+        functionDeclarations: MCP_TOOL_DECLARATIONS,
+        temperature: 0.2,
       });
 
       const candidateContent = response.candidates?.[0]?.content;
