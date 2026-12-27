@@ -1,6 +1,41 @@
 # Twiggy Genie
 
+🚀 LIVE DEMO: https://twiggy-genie-8504.onrender.com
+
+🔌 MCP Endpoint: https://twiggy-genie-8504.onrender.com/mcp
+
 Full-stack AI food-ordering platform built with **Next.js (App Router)**, **TypeScript**, **Node.js**, **SQLite (`node:sqlite`)**, the **Official MCP TypeScript SDK (`@modelcontextprotocol/sdk`)**, **Gemini API (`@google/genai`)**, and **Tailwind CSS**.
+
+## Live Demo & Verification Overview
+
+- **Live Web App & Genie Chat:** https://twiggy-genie-8504.onrender.com
+- **Remote MCP Server (Streamable HTTP):** `https://twiggy-genie-8504.onrender.com/mcp`
+- **Health Endpoint:** https://twiggy-genie-8504.onrender.com/api/health (`200 OK` — SQLite connected, `120` restaurants, `3000` dishes, `gemini-3.5-flash-lite` configured)
+- **GitHub Repository:** https://github.com/Palak-1438/twiggy-genie
+
+### AI Ordering Workflow
+
+1. **Authentication & User Isolation:** Users authenticate via Bearer tokens (`/api/auth/register`, `/api/auth/login`, or `POST /api/eval/token`), with strict per-user isolation on carts, confirmation previews, and orders.
+2. **Restaurant & Menu Discovery (`src/lib/genie.ts`, `server/gemini.ts`):** Genie queries restaurants and menus using the MCP tools (`search_restaurants`, `get_menu`), applying backend diet/allergen filtering (`src/lib/validation.ts`), Haversine distance-based ETA calculation (`src/lib/geo.ts`), and prompt-injection stripping on restaurant/dish descriptions.
+3. **Multi-Turn Cart Management:** Genie adds, sets, or removes items via `add_to_cart` and inspects state via `view_cart`, while backend rules block orders from closed restaurants (`409 RESTAURANT_CLOSED`).
+4. **Atomic Preview & Explicit Confirmation Gate:** Before placing an order, Genie calls `preview_order` to generate an atomic, 5-minute expiring, single-use `confirmation_id` bound to a SHA-256 `cart_hash`, shows the itemized summary, and waits for explicit user approval (plus a second confirmation for orders above `₹2,000`).
+5. **Placement & Order Lifecycle:** Upon confirmation, `place_order` validates cart integrity and creates the order, then `track_order` and `cancel_order` manage lifecycle states (`PLACED` → `CONFIRMED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED` / `CANCELLED`).
+
+### MCP Integration (`/mcp`)
+
+- Implemented with `@modelcontextprotocol/sdk` (`McpServer`, `WebStandardStreamableHTTPServerTransport`, and `InMemoryTransport`), exposing Streamable HTTP (`POST`, `GET`, `DELETE` with CORS support) at `https://twiggy-genie-8504.onrender.com/mcp`.
+- Exposes all eight exact tools with Bearer auth propagation: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`.
+- Genie invokes the same MCP server over `InMemoryTransport` while external MCP clients connect over HTTP at `/mcp`.
+
+### Live Test Results (`https://twiggy-genie-8504.onrender.com`)
+
+| Check | Command / Scope | Result |
+| --- | --- | --- |
+| **Live Health Check** | `GET /api/health` | `200 OK` (`120` restaurants, `3000` dishes, `gemini_configured: true`) |
+| **Integration & MCP Suite** | `TEST_BASE_URL=https://twiggy-genie-8504.onrender.com npm run test` | **11/11 passed**, `0` failed |
+| **Live 25-Intent Evaluation** | `EVAL_BASE_URL=https://twiggy-genie-8504.onrender.com npx tsx scripts/eval.ts --limit=25` | **25/25** Backend + MCP policy checks passed; **25/25** live Gemini chat turns passed (`0` failed, `0` skipped) |
+| **Live 4-Turn Genie E2E Flow** | Multi-turn flow (`Chaat Hub 1` dosa → update qty to 2 → confirm `₹686` → track `ORD-179CA8DD`) | **Passed** (`PLACED`, tracked via `track_order`) |
+| **Earlier Local Full Verification (`1aafae7`)** | `npm run test:unit`, `npm run test:gemini`, `npm run verify` | **6/6** unit tests, `gemini-3.5-flash-lite` pass, **11/11** integration, **40/40** Backend+MCP & Gemini turns |
 
 ## Features Implemented
 
@@ -157,13 +192,9 @@ npx tsx scripts/eval.ts --limit=25
 
 ---
 
-## Live Demo & Render Deployment
+## Render Deployment
 
-- **GitHub Repository:** https://github.com/Palak-1438/twiggy-genie
-- **Live Render URL:** https://twiggy-genie-8504.onrender.com
-  - Web App & Genie Chat: https://twiggy-genie-8504.onrender.com
-  - Remote MCP (Streamable HTTP): `https://twiggy-genie-8504.onrender.com/mcp`
-  - Health Check: https://twiggy-genie-8504.onrender.com/api/health
+- **Blueprint / Manual Config:** Deployable on Render via [`render.yaml`](./render.yaml) as a single Node.js web service serving Next.js UI, REST API, and `/mcp`.
 
 ### Option A: One-Click Render Blueprint (`render.yaml`)
 
